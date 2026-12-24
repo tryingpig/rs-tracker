@@ -1,0 +1,47 @@
+name: krx-sector-history
+# KRX 코스피 업종지수 기록 → data/krx_sector.json (company-log 퀀트 전략 탭이 읽는다)
+on:
+  schedule:
+    - cron: '37 7 * * 1-5'      # 16:37 KST, 평일 (company-log 20:05 실행 전에)
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: update-rs-data          # update-rs-data 와 같은 줄에 세워 data/ 동시 push 를 막는다
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Postpone KRX password change
+        env:
+          KRX_ID: ${{ secrets.KRX_ID }}
+          KRX_PW: ${{ secrets.KRX_PW }}
+        run: python scripts/krx_postpone_pw.py
+      - name: fetch sector index history
+        env:
+          KRX_ID: ${{ secrets.KRX_ID }}
+          KRX_PW: ${{ secrets.KRX_PW }}
+        run: |
+          for i in 1 2 3; do
+            if python scripts/krx_sector_hist.py; then exit 0; fi
+            if [ "$i" -lt 3 ]; then echo "실패 — 재시도 $((i+1))/3 (120초 대기)"; sleep 120; fi
+          done
+          exit 1
+      - name: commit data
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add data/krx_sector.json
+          git diff --staged --quiet || git commit -m "data: krx sector $(date -u +%Y-%m-%dT%H:%MZ)"
+          git pull --rebase -q
+          git push
