@@ -43,6 +43,7 @@ jobs:
         # KRX가 순간적으로 JSON 대신 HTML을 반환하면 pykrx가 import 단계에서 죽는다
         # (auth.py login_krx 의 resp.json() 이 무방비). 2분 간격으로 3회까지 재시도.
         run: |
+          if [ "$KRX_LOGIN" = "off" ]; then unset KRX_ID KRX_PW; fi   # 로그인 거부된 날은 계정 없이
           for i in 1 2 3; do
             if python scripts/build_json.py; then exit 0; fi
             if [ "$i" -lt 3 ]; then
@@ -84,11 +85,17 @@ jobs:
           python-version: '3.11'
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Check KRX login
+        env:
+          KRX_ID: ${{ secrets.KRX_ID }}
+          KRX_PW: ${{ secrets.KRX_PW }}
+        run: python scripts/krx_postpone_pw.py
       - name: refresh sectors (1st business day only)
         env:
           KRX_ID: ${{ secrets.KRX_ID }}
           KRX_PW: ${{ secrets.KRX_PW }}
         run: |
+          if [ "$KRX_LOGIN" = "off" ]; then unset KRX_ID KRX_PW; fi   # 로그인 거부된 날은 계정 없이
           if [ "$(date -u +%d)" -le "03" ]; then
             python scripts/build_json.py --refresh-sectors
             git config user.name "github-actions"
